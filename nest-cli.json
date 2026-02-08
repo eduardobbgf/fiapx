@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/nest-cli",
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "apps/fiapx/src",
+  "compilerOptions": {
+    "deleteOutDir": true,
+    "webpack": true,
+    "tsConfigPath": "apps/fiapx/tsconfig.app.json"
+  },
+  "monorepo": true,
+  "root": "apps/fiapx",
+  "projects": {
+    "fiapx": {
+      "type": "application",
+      "root": "apps/fiapx",
+      "entryFile": "main",
+      "sourceRoot": "apps/fiapx/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/fiapx/tsconfig.app.json"
+      }
+    },
+    "iam-service": {
+      "type": "application",
+      "root": "apps/iam-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/iam-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/iam-service/tsconfig.app.json"
+      }
+    }
+  }
+}
