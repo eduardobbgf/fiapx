@@ -27,6 +27,15 @@
       "compilerOptions": {
         "tsConfigPath": "apps/iam-service/tsconfig.app.json"
       }
+    },
+    "processing-worker": {
+      "type": "application",
+      "root": "apps/processing-worker",
+      "entryFile": "main",
+      "sourceRoot": "apps/processing-worker/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/processing-worker/tsconfig.app.json"
+      }
     }
   }
 }

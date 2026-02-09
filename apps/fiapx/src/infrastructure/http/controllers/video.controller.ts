@@ -1,6 +1,27 @@
-import { Controller, Post, Get, Param, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException, NotFoundException, HttpCode, HttpStatus, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
+  NotFoundException,
+  HttpCode,
+  HttpStatus,
+  Request,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiBody,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { UploadVideoUseCase } from '../../../application/use-cases/upload-video.use-case';
 import { VideoRepository } from '../../database/video.repository';
@@ -55,7 +76,8 @@ export class VideoController {
       return {
         success: true,
         data: video,
-        message: 'Vídeo enviado com sucesso e adicionado à fila de processamento',
+        message:
+          'Vídeo enviado com sucesso e adicionado à fila de processamento',
       };
     } catch (error) {
       throw new BadRequestException({
@@ -92,12 +114,16 @@ export class VideoController {
     @Request() req,
   ): Promise<{ success: boolean; data: any }> {
     const userId = req.user.userId;
-    const { videos, total } = await this.videoRepository.findByUserId(userId, page, limit);
+    const { videos, total } = await this.videoRepository.findByUserId(
+      userId,
+      page,
+      limit,
+    );
 
     return {
       success: true,
       data: {
-        videos: videos.map(v => ({
+        videos: videos.map((v) => ({
           id: v.id,
           originalFileName: v.originalFileName,
           fileSize: v.fileSize,

@@ -8,7 +8,7 @@ export class Email {
 
   private validate(email: string): void {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    
+
     if (!emailRegex.test(email)) {
       throw new Error(`Email inválido: ${email}`);
     }

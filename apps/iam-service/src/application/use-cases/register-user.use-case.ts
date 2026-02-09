@@ -32,12 +32,7 @@ export class RegisterUserUseCase {
     }
 
     const userId = uuid();
-    const user = await User.create(
-      userId,
-      input.email,
-      input.password,
-      'USER',
-    );
+    const user = await User.create(userId, input.email, input.password, 'USER');
 
     const savedUser = await this.userRepository.save(user);
 

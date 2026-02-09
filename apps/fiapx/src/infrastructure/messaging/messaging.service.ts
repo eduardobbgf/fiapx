@@ -18,18 +18,25 @@ export class MessagingService {
 
   async connect(): Promise<void> {
     try {
-      const rabbitmqUrl = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+      const rabbitmqUrl =
+        process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
       this.connection = await amqp.connect(rabbitmqUrl);
       this.channel = await this.connection.createChannel();
 
       // Declarar exchange
-      await this.channel.assertExchange(this.EXCHANGE_NAME, 'topic', { durable: true });
+      await this.channel.assertExchange(this.EXCHANGE_NAME, 'topic', {
+        durable: true,
+      });
 
       // Declarar fila
       await this.channel.assertQueue(this.QUEUE_NAME, { durable: true });
 
       // Vincular fila ao exchange
-      await this.channel.bindQueue(this.QUEUE_NAME, this.EXCHANGE_NAME, this.ROUTING_KEY);
+      await this.channel.bindQueue(
+        this.QUEUE_NAME,
+        this.EXCHANGE_NAME,
+        this.ROUTING_KEY,
+      );
 
       console.log('✅ Conectado ao RabbitMQ');
     } catch (error) {

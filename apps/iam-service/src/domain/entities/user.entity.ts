@@ -35,14 +35,7 @@ export class User {
     role: 'USER' | 'ADMIN' = 'USER',
   ): Promise<User> {
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
-    
-    return new User(
-      id,
-      email,
-      hashedPassword,
-      role,
-      new Date(),
-      new Date(),
-    );
+
+    return new User(id, email, hashedPassword, role, new Date(), new Date());
   }
 }

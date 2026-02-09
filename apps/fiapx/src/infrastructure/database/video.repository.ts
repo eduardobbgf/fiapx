@@ -43,7 +43,11 @@ export class VideoRepository {
     return this.toDomainEntity(videoSchema);
   }
 
-  async findByUserId(userId: string, page: number = 1, limit: number = 10): Promise<{ videos: Video[]; total: number }> {
+  async findByUserId(
+    userId: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ videos: Video[]; total: number }> {
     const [videoSchemas, total] = await this.typeormRepository.findAndCount({
       where: { userId },
       order: { createdAt: 'DESC' },
@@ -51,11 +55,16 @@ export class VideoRepository {
       take: limit,
     });
 
-    const videos = videoSchemas.map(schema => this.toDomainEntity(schema));
+    const videos = videoSchemas.map((schema) => this.toDomainEntity(schema));
     return { videos, total };
   }
 
-  async updateStatus(id: string, status: VideoStatus, processedZipKey?: string, errorMessage?: string): Promise<void> {
+  async updateStatus(
+    id: string,
+    status: VideoStatus,
+    processedZipKey?: string,
+    errorMessage?: string,
+  ): Promise<void> {
     await this.typeormRepository.update(
       { id },
       {

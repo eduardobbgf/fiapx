@@ -16,7 +16,12 @@ export class InvalidVideoFileException extends Error {
 @Injectable()
 export class UploadVideoUseCase {
   private readonly MAX_FILE_SIZE = 500 * 1024 * 1024; // 500MB
-  private readonly ALLOWED_MIME_TYPES = ['video/mp4', 'video/mpeg', 'video/quicktime', 'video/x-msvideo'];
+  private readonly ALLOWED_MIME_TYPES = [
+    'video/mp4',
+    'video/mpeg',
+    'video/quicktime',
+    'video/x-msvideo',
+  ];
 
   constructor(
     private readonly videoRepository: VideoRepository,
@@ -24,10 +29,7 @@ export class UploadVideoUseCase {
     private readonly messagingService: MessagingService,
   ) {}
 
-  async execute(
-    userId: string,
-    file: Express.Multer.File,
-  ): Promise<VideoDto> {
+  async execute(userId: string, file: Express.Multer.File): Promise<VideoDto> {
     this.validateFile(file);
 
     const videoId = uuid();
