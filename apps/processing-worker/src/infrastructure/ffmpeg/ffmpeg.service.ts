@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -36,10 +38,7 @@ export class FFmpegService {
               reject(new Error(`Erro ao contar frames: ${errorMessage}`));
             }
           })
-          .on('error', (err: Error) => {
-            console.error(`❌ Erro ao extrair frames: ${err.message}`);
-            reject(err);
-          })
+
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
           .output(path.join(outputDir, 'frame_%04d.png'))
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call

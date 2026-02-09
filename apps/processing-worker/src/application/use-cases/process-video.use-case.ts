@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { Injectable } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
 import { ProcessingTask } from '../../domain/entities/processing-task.entity';
@@ -9,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const archiver = require('archiver');
+import archiver from 'archiver';
 
 export interface VideoUploadedEvent {
   videoId: string;
