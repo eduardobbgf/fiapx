@@ -1,8 +1,12 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Injectable } from '@nestjs/common';
 import * as AWS from 'aws-sdk';
 
 @Injectable()
 export class StorageService {
+  getDownloadUrl() {
+    throw new Error('Method not implemented.');
+  }
   private s3: AWS.S3;
   private bucketName: string;
 

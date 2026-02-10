@@ -6,6 +6,9 @@ import { PassportModule } from '@nestjs/passport';
 import { VideoSchema } from '../database/video.schema';
 import { VideoModule } from './video.module';
 import { JwtStrategy } from '../auth/jwt.strategy';
+import { MetricsModule } from '../../metrics/metrics.module';
+import { MetricsInterceptor } from '../../metrics/metrics.interceptor';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 
 @Module({
   imports: [
@@ -40,7 +43,14 @@ import { JwtStrategy } from '../auth/jwt.strategy';
       }),
     }),
     VideoModule,
+    MetricsModule,
   ],
-  providers: [JwtStrategy],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: MetricsInterceptor,
+    },
+    JwtStrategy,
+  ],
 })
 export class AppModule {}

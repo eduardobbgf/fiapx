@@ -3,6 +3,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ProcessingTaskSchema } from '../database/processing-task.schema';
 import { ProcessingModule } from './processing.module';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { MetricsInterceptor } from '../../metrics/metrics.interceptor';
+import { MetricsModule } from '../../metrics/metrics.module';
 
 @Module({
   imports: [
@@ -26,6 +29,13 @@ import { ProcessingModule } from './processing.module';
       }),
     }),
     ProcessingModule,
+    MetricsModule,
+  ],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: MetricsInterceptor,
+    },
   ],
 })
 export class AppModule {}

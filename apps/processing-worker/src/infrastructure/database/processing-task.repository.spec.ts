@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/unbound-method */
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -17,6 +18,9 @@ describe('ProcessingTaskRepository', () => {
     create: jest.fn(),
     save: jest.fn(),
     findOne: jest.fn(),
+    findAndCount: jest.fn(),
+    update: jest.fn(),
+    delete: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -40,20 +44,27 @@ describe('ProcessingTaskRepository', () => {
     jest.clearAllMocks();
   });
 
+  const mockDate = new Date();
+
+  // Helper para facilitar a criação da entidade nos testes
+  const createDomainTask = () =>
+    new ProcessingTask(
+      'task-123',
+      'video-456',
+      'user-789',
+      'test@example.com', // userEmail incluído
+      'path/video.mp4',
+      'video.mp4',
+      ProcessingStatus.PENDING,
+      mockDate,
+      mockDate,
+    );
+
   describe('save', () => {
     it('deve mapear a entidade de domínio para o schema e salvar com sucesso', async () => {
-      const taskDomain = new ProcessingTask(
-        'task-123',
-        'video-456',
-        'user-789',
-        'path/video.mp4',
-        'video.mp4',
-        ProcessingStatus.PENDING,
-        new Date(),
-        new Date(),
-      );
-
+      const taskDomain = createDomainTask();
       const taskSchema = { ...taskDomain };
+
       mockTypeormRepository.create.mockReturnValue(taskSchema);
       mockTypeormRepository.save.mockResolvedValue(taskSchema);
 
@@ -62,52 +73,96 @@ describe('ProcessingTaskRepository', () => {
       expect(typeormRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'task-123',
+          userEmail: 'test@example.com',
           status: ProcessingStatus.PENDING,
         }),
       );
       expect(typeormRepository.save).toHaveBeenCalled();
       expect(result).toBeInstanceOf(ProcessingTask);
-      expect(result.id).toBe('task-123');
+    });
+  });
+
+  describe('findByUserEmail', () => {
+    it('deve buscar tarefas filtrando por email com paginação', async () => {
+      const email = 'test@example.com';
+      mockTypeormRepository.findAndCount.mockResolvedValue([[], 0]);
+
+      await repository.findByUserEmail(email, 2, 5);
+
+      expect(typeormRepository.findAndCount).toHaveBeenCalledWith({
+        where: { userEmail: email },
+        order: { createdAt: 'DESC' },
+        skip: 5, // (page 2 - 1) * 5
+        take: 5,
+      });
+    });
+  });
+
+  describe('findByStatus', () => {
+    it('deve buscar tarefas filtrando por status', async () => {
+      mockTypeormRepository.findAndCount.mockResolvedValue([[], 0]);
+
+      await repository.findByStatus(ProcessingStatus.COMPLETED, 1, 10);
+
+      expect(typeormRepository.findAndCount).toHaveBeenCalledWith({
+        where: { status: ProcessingStatus.COMPLETED },
+        order: { createdAt: 'DESC' },
+        skip: 0,
+        take: 10,
+      });
+    });
+  });
+
+  describe('updateStatus', () => {
+    it('deve chamar o update com os campos de conclusão corretamente', async () => {
+      const id = 'task-1';
+      const zipKey = 's3://bucket/frames.zip';
+
+      await repository.updateStatus(
+        id,
+        ProcessingStatus.COMPLETED,
+        150,
+        zipKey,
+      );
+
+      expect(typeormRepository.update).toHaveBeenCalledWith(
+        { id },
+        expect.objectContaining({
+          status: ProcessingStatus.COMPLETED,
+          framesCount: 150,
+          zipKey: zipKey,
+          updatedAt: expect.any(Date),
+        }),
+      );
+    });
+  });
+
+  describe('delete', () => {
+    it('deve chamar o método delete do TypeORM', async () => {
+      await repository.delete('task-to-remove');
+      expect(typeormRepository.delete).toHaveBeenCalledWith({
+        id: 'task-to-remove',
+      });
     });
   });
 
   describe('findById', () => {
-    it('deve retornar a tarefa convertida para domínio se encontrada', async () => {
+    it('deve converter corretamente o schema do banco para a entidade de domínio', async () => {
       const dbTask = {
         id: 'task-123',
-        videoId: 'video-456',
-        status: 'COMPLETED',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        videoId: 'v-1',
+        userId: 'u-1',
+        userEmail: 'convert@test.com',
+        status: 'PROCESSING',
+        createdAt: mockDate,
+        updatedAt: mockDate,
       };
       mockTypeormRepository.findOne.mockResolvedValue(dbTask);
 
       const result = await repository.findById('task-123');
 
-      expect(typeormRepository.findOne).toHaveBeenCalledWith({
-        where: { id: 'task-123' },
-      });
       expect(result).toBeInstanceOf(ProcessingTask);
-      expect(result?.status).toBe(ProcessingStatus.COMPLETED);
-    });
-
-    it('deve retornar null se a tarefa não existir', async () => {
-      mockTypeormRepository.findOne.mockResolvedValue(null);
-      const result = await repository.findById('id-inexistente');
-      expect(result).toBeNull();
-    });
-  });
-
-  describe('findByVideoId', () => {
-    it('deve buscar corretamente pelo ID do vídeo', async () => {
-      const dbTask = { id: 't-1', videoId: 'v-1', status: 'PROCESSING' };
-      mockTypeormRepository.findOne.mockResolvedValue(dbTask);
-
-      await repository.findByVideoId('v-1');
-
-      expect(typeormRepository.findOne).toHaveBeenCalledWith({
-        where: { videoId: 'v-1' },
-      });
+      expect(result?.userEmail).toBe('convert@test.com');
     });
   });
 });

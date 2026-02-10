@@ -1,34 +1,56 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/unbound-method */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { Test, TestingModule } from '@nestjs/testing';
-import { ProcessVideoUseCase } from './process-video.use-case';
+import {
+  ProcessVideoUseCase,
+  VideoUploadedEvent,
+} from './process-video.use-case';
 import { ProcessingTaskRepository } from '../../infrastructure/database/processing-task.repository';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { FFmpegService } from '../../infrastructure/ffmpeg/ffmpeg.service';
 import { MessagingService } from '../../infrastructure/messaging/messaging.service';
+import { EmailService } from '../../infrastructure/email/email.service';
 import { ProcessingTask } from '../../domain/entities/processing-task.entity';
 import * as fs from 'fs';
 
-// 1. Mock do uuid para evitar erros de sintaxe e garantir ID fixo
+// 1. Mocks de Infraestrutura e Libs
 jest.mock('uuid', () => ({
   v4: () => 'task-123',
 }));
 
-// 2. Mock do módulo 'fs' para não criar arquivos reais no disco
-jest.mock('fs');
-// 3. Mock do 'archiver'
+jest.mock('fs', () => ({
+  existsSync: jest.fn(),
+  mkdirSync: jest.fn(),
+  writeFileSync: jest.fn(),
+  readFileSync: jest.fn(),
+  createWriteStream: jest.fn(),
+  lstatSync: jest.fn(),
+  rmSync: jest.fn(),
+  unlinkSync: jest.fn(),
+}));
+
 jest.mock('archiver', () => {
   const mArchive = {
     pipe: jest.fn(),
     directory: jest.fn(),
     finalize: jest.fn().mockResolvedValue(true),
     on: jest.fn((event, cb) => {
-      if (event === 'close') cb(); // Simula fechamento do ZIP com sucesso
+      if (event === 'close' || event === 'end') cb();
       return mArchive;
     }),
   };
   return jest.fn(() => mArchive);
+});
+
+jest.mock('../../infrastructure/database/processing-task.repository', () => {
+  return {
+    ProcessingTaskRepository: jest.fn().mockImplementation(() => ({
+      save: jest.fn(),
+      findById: jest.fn(),
+    })),
+  };
 });
 
 describe('ProcessVideoUseCase', () => {
@@ -37,6 +59,7 @@ describe('ProcessVideoUseCase', () => {
   let storageService: StorageService;
   let ffmpegService: FFmpegService;
   let messagingService: MessagingService;
+  let emailService: EmailService;
 
   const mockTaskRepository = {
     save: jest.fn(),
@@ -56,16 +79,34 @@ describe('ProcessVideoUseCase', () => {
     publishVideoProcessedEvent: jest.fn(),
   };
 
-  const event = {
+  const mockEmailService = {
+    sendVideoStatusEmail: jest.fn(),
+  };
+
+  const event: VideoUploadedEvent = {
     videoId: 'vid-1',
     userId: 'user-1',
+    userEmail: 'test@example.com',
     s3Key: 'path/video.mp4',
     fileName: 'video.mp4',
+    originalFileName: 'meu-video.mp4',
+    fileSize: 1024,
+    mimeType: 'video/mp4',
   };
 
   beforeEach(async () => {
-    // Simula que os diretórios existem/são criados sem erro
+    jest.clearAllMocks();
+    (fs.readFileSync as jest.Mock).mockReturnValue(
+      Buffer.from('fake-zip-content'),
+    );
+
+    // Garanta também que o lstatSync retorne algo para o cleanup não quebrar
+    (fs.lstatSync as jest.Mock).mockReturnValue({
+      isDirectory: () => false,
+    });
+    // Mock do FS para o construtor e fluxo
     (fs.existsSync as jest.Mock).mockReturnValue(true);
+    (fs.lstatSync as jest.Mock).mockReturnValue({ isDirectory: () => false });
     (fs.createWriteStream as jest.Mock).mockReturnValue({
       on: jest.fn((event, cb) => {
         if (event === 'close') cb();
@@ -80,6 +121,7 @@ describe('ProcessVideoUseCase', () => {
         { provide: StorageService, useValue: mockStorageService },
         { provide: FFmpegService, useValue: mockFFmpegService },
         { provide: MessagingService, useValue: mockMessagingService },
+        { provide: EmailService, useValue: mockEmailService },
       ],
     }).compile();
 
@@ -90,25 +132,21 @@ describe('ProcessVideoUseCase', () => {
     storageService = module.get<StorageService>(StorageService);
     ffmpegService = module.get<FFmpegService>(FFmpegService);
     messagingService = module.get<MessagingService>(MessagingService);
-  });
-
-  afterEach(() => {
-    jest.clearAllMocks();
+    emailService = module.get<EmailService>(EmailService);
   });
 
   describe('execute', () => {
-    it('deve processar o vídeo completo: baixar, extrair, zipar e notificar', async () => {
-      // Setup dos Mocks
-      mockStorageService.downloadFile.mockResolvedValue(
-        Buffer.from('video-content'),
-      );
-      mockFFmpegService.extractFrames.mockResolvedValue(10); // 10 frames
-      mockStorageService.uploadFile.mockResolvedValue('s3-zip-key');
+    it('deve processar o vídeo completo e enviar emails de status', async () => {
+      // Setup
+      mockStorageService.downloadFile.mockResolvedValue(Buffer.from('video'));
+      mockFFmpegService.extractFrames.mockResolvedValue(5);
+      mockStorageService.uploadFile.mockResolvedValue('s3-zip-path');
 
       const mockTask = ProcessingTask.create(
         'task-123',
         'vid-1',
         'user-1',
+        'test@example.com',
         'key',
         'name',
       );
@@ -116,28 +154,46 @@ describe('ProcessVideoUseCase', () => {
 
       await useCase.execute(event);
 
-      // Verificações
-      expect(taskRepository.save).toHaveBeenCalled(); // Criar e Atualizar
-      expect(storageService.downloadFile).toHaveBeenCalledWith(event.s3Key);
+      // Verificações de Fluxo
+      expect(emailService.sendVideoStatusEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'PENDING',
+          userEmail: 'test@example.com',
+        }),
+      );
+      expect(emailService.sendVideoStatusEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'PROCESSING' }),
+      );
+      expect(emailService.sendVideoStatusEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'COMPLETED' }),
+      );
+
       expect(ffmpegService.extractFrames).toHaveBeenCalled();
-      expect(storageService.uploadFile).toHaveBeenCalled();
+      expect(storageService.uploadFile).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        'task-123-frames.zip',
+        'application/zip',
+      );
+
       expect(messagingService.publishVideoProcessedEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'COMPLETED',
-          framesCount: 10,
-          zipKey: 's3-zip-key',
+          userEmail: 'test@example.com',
+          zipKey: 's3-zip-path',
         }),
       );
     });
 
-    it('deve marcar a tarefa como FAILED e notificar se houver erro no processamento', async () => {
-      // Simula erro no download do S3
-      mockStorageService.downloadFile.mockRejectedValue(new Error('S3 Down'));
+    it('deve enviar email de FAILED e atualizar tarefa em caso de erro', async () => {
+      const errorMsg = 'Falha no FFmpeg';
+      mockStorageService.downloadFile.mockResolvedValue(Buffer.from('video'));
+      mockFFmpegService.extractFrames.mockRejectedValue(new Error(errorMsg));
 
       const mockTask = ProcessingTask.create(
         'task-123',
         'vid-1',
         'user-1',
+        'test@example.com',
         'key',
         'name',
       );
@@ -145,12 +201,20 @@ describe('ProcessVideoUseCase', () => {
 
       await useCase.execute(event);
 
+      // Verificações de Erro
+      expect(emailService.sendVideoStatusEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'FAILED', errorMessage: errorMsg }),
+      );
+
       expect(messagingService.publishVideoProcessedEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'FAILED',
-          errorMessage: 'S3 Down',
+          errorMessage: errorMsg,
         }),
       );
+
+      // Garante que tentou salvar a tarefa como falha
+      expect(mockTaskRepository.save).toHaveBeenCalled();
     });
   });
 });

@@ -59,22 +59,25 @@ describe('UploadVideoUseCase', () => {
     size: 1024 * 1024, // 1MB
   } as Express.Multer.File;
 
+  const userId = 'user-1';
+  const userEmail = 'test@example.com';
+
   describe('execute', () => {
     it('deve realizar o upload, salvar no banco e publicar evento com sucesso', async () => {
-      const userId = 'user-1';
       const s3Key = 's3-key-path';
 
       // Mock do retorno do storage
       mockStorageService.uploadFile.mockResolvedValue(s3Key);
 
-      // Mock do retorno do repositório (simulando a entidade salva)
+      // Mock do retorno do repositório
       const savedVideo = {
         id: 'fixed-uuid-123',
         userId,
+        userEmail,
         s3Key,
         fileName: 'fixed-uuid-123-timestamp.mp4',
         originalFileName: 'test.mp4',
-        fileSize: 1024,
+        fileSize: 1024 * 1024,
         mimeType: 'video/mp4',
         status: 'PENDING',
         createdAt: new Date(),
@@ -82,7 +85,7 @@ describe('UploadVideoUseCase', () => {
       };
       mockVideoRepository.save.mockResolvedValue(savedVideo);
 
-      const result = await useCase.execute(userId, validFile);
+      const result = await useCase.execute(userId, userEmail, validFile);
 
       // Verificações
       expect(storageService.uploadFile).toHaveBeenCalled();
@@ -90,8 +93,12 @@ describe('UploadVideoUseCase', () => {
       expect(messagingService.publishVideoUploadedEvent).toHaveBeenCalledWith({
         videoId: savedVideo.id,
         userId: savedVideo.userId,
+        userEmail: savedVideo.userEmail,
         s3Key: savedVideo.s3Key,
-        fileName: expect.any(String),
+        fileName: savedVideo.fileName,
+        originalFileName: savedVideo.originalFileName,
+        fileSize: savedVideo.fileSize,
+        mimeType: savedVideo.mimeType,
       });
       expect(result.id).toBe('fixed-uuid-123');
     });
@@ -99,9 +106,9 @@ describe('UploadVideoUseCase', () => {
     it('deve lançar erro se o arquivo for maior que 500MB', async () => {
       const hugeFile = { ...validFile, size: 600 * 1024 * 1024 };
 
-      await expect(useCase.execute('user-1', hugeFile)).rejects.toThrow(
-        InvalidVideoFileException,
-      );
+      await expect(
+        useCase.execute(userId, userEmail, hugeFile),
+      ).rejects.toThrow(InvalidVideoFileException);
 
       expect(storageService.uploadFile).not.toHaveBeenCalled();
     });
@@ -109,18 +116,18 @@ describe('UploadVideoUseCase', () => {
     it('deve lançar erro se o tipo de arquivo não for permitido', async () => {
       const invalidFile = { ...validFile, mimetype: 'image/png' };
 
-      await expect(useCase.execute('user-1', invalidFile)).rejects.toThrow(
-        InvalidVideoFileException,
-      );
+      await expect(
+        useCase.execute(userId, userEmail, invalidFile),
+      ).rejects.toThrow(InvalidVideoFileException);
     });
 
     it('deve deletar o arquivo do S3 se o salvamento no banco falhar', async () => {
       mockStorageService.uploadFile.mockResolvedValue('key-to-delete');
       mockVideoRepository.save.mockRejectedValue(new Error('DB Error'));
 
-      await expect(useCase.execute('user-1', validFile)).rejects.toThrow(
-        'DB Error',
-      );
+      await expect(
+        useCase.execute(userId, userEmail, validFile),
+      ).rejects.toThrow('DB Error');
 
       // Regra de compensação: se deu erro após o upload, deve apagar do S3
       expect(storageService.deleteFile).toHaveBeenCalled();
