@@ -10,6 +10,7 @@ import {
 @Entity('processing_tasks')
 @Index(['videoId'])
 @Index(['userId'])
+@Index(['userEmail'])
 @Index(['status'])
 export class ProcessingTaskSchema {
   @PrimaryColumn('uuid')
@@ -20,6 +21,9 @@ export class ProcessingTaskSchema {
 
   @Column('uuid')
   userId: string;
+
+  @Column('varchar', { length: 255 })
+  userEmail: string;
 
   @Column('text')
   s3Key: string;

@@ -15,6 +15,7 @@ export class VideoRepository {
     const videoSchema = this.typeormRepository.create({
       id: video.id,
       userId: video.userId,
+      userEmail: video.userEmail,
       fileName: video.fileName,
       originalFileName: video.originalFileName,
       fileSize: video.fileSize,
@@ -59,6 +60,22 @@ export class VideoRepository {
     return { videos, total };
   }
 
+  async findByUserEmail(
+    userEmail: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ videos: Video[]; total: number }> {
+    const [videoSchemas, total] = await this.typeormRepository.findAndCount({
+      where: { userEmail },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const videos = videoSchemas.map((schema) => this.toDomainEntity(schema));
+    return { videos, total };
+  }
+
   async updateStatus(
     id: string,
     status: VideoStatus,
@@ -76,10 +93,31 @@ export class VideoRepository {
     );
   }
 
+  async findByStatus(
+    status: VideoStatus,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ videos: Video[]; total: number }> {
+    const [videoSchemas, total] = await this.typeormRepository.findAndCount({
+      where: { status },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const videos = videoSchemas.map((schema) => this.toDomainEntity(schema));
+    return { videos, total };
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.typeormRepository.delete({ id });
+  }
+
   private toDomainEntity(videoSchema: VideoSchema): Video {
     return new Video(
       videoSchema.id,
       videoSchema.userId,
+      videoSchema.userEmail,
       videoSchema.fileName,
       videoSchema.originalFileName,
       videoSchema.fileSize,

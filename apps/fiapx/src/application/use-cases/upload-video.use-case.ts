@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
-import { Video, VideoStatus } from '../../domain/entities/video.entity';
+import { Video } from '../../domain/entities/video.entity';
 import { VideoRepository } from '../../infrastructure/database/video.repository';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { MessagingService } from '../../infrastructure/messaging/messaging.service';
@@ -29,7 +29,11 @@ export class UploadVideoUseCase {
     private readonly messagingService: MessagingService,
   ) {}
 
-  async execute(userId: string, file: Express.Multer.File): Promise<VideoDto> {
+  async execute(
+    userId: string,
+    userEmail: string,
+    file: Express.Multer.File,
+  ): Promise<VideoDto> {
     this.validateFile(file);
 
     const videoId = uuid();
@@ -43,10 +47,11 @@ export class UploadVideoUseCase {
         file.mimetype,
       );
 
-      // 2. Criar entidade Video
+      // 2. Criar entidade Video com userEmail
       const video = Video.create(
         videoId,
         userId,
+        userEmail,
         fileName,
         file.originalname,
         file.size,
@@ -61,8 +66,12 @@ export class UploadVideoUseCase {
       await this.messagingService.publishVideoUploadedEvent({
         videoId: savedVideo.id,
         userId: savedVideo.userId,
+        userEmail: savedVideo.userEmail,
         s3Key: savedVideo.s3Key,
         fileName: savedVideo.fileName,
+        originalFileName: savedVideo.originalFileName,
+        fileSize: savedVideo.fileSize,
+        mimeType: savedVideo.mimeType,
       });
 
       return this.toVideoDto(savedVideo);

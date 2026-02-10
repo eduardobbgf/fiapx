@@ -9,6 +9,7 @@ import {
 
 @Entity('videos')
 @Index(['userId'])
+@Index(['userEmail'])
 @Index(['status'])
 export class VideoSchema {
   @PrimaryColumn('uuid')
@@ -16,6 +17,9 @@ export class VideoSchema {
 
   @Column('uuid')
   userId: string;
+
+  @Column('varchar', { length: 255 })
+  userEmail: string;
 
   @Column('varchar', { length: 255 })
   fileName: string;

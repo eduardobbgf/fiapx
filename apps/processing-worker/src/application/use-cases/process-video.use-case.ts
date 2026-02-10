@@ -1,11 +1,14 @@
+/* eslint-disable @typescript-eslint/restrict-template-expressions */
+/* eslint-disable @typescript-eslint/await-thenable */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { v4 as uuid } from 'uuid';
 import { ProcessingTask } from '../../domain/entities/processing-task.entity';
 import { ProcessingTaskRepository } from '../../infrastructure/database/processing-task.repository';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { FFmpegService } from '../../infrastructure/ffmpeg/ffmpeg.service';
 import { MessagingService } from '../../infrastructure/messaging/messaging.service';
+import { EmailService } from '../../infrastructure/email/email.service';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -15,8 +18,12 @@ import archiver from 'archiver';
 export interface VideoUploadedEvent {
   videoId: string;
   userId: string;
+  userEmail: string;
   s3Key: string;
   fileName: string;
+  originalFileName: string;
+  fileSize: number;
+  mimeType: string;
 }
 
 export class InvalidVideoFileException extends Error {
@@ -28,6 +35,7 @@ export class InvalidVideoFileException extends Error {
 
 @Injectable()
 export class ProcessVideoUseCase {
+  private readonly logger = new Logger(ProcessVideoUseCase.name);
   private readonly tempDir = './temp/processing';
 
   constructor(
@@ -35,6 +43,7 @@ export class ProcessVideoUseCase {
     private readonly storageService: StorageService,
     private readonly ffmpegService: FFmpegService,
     private readonly messagingService: MessagingService,
+    private readonly emailService: EmailService,
   ) {
     // Criar pasta temporária se não existir
     if (!fs.existsSync(this.tempDir)) {
@@ -49,30 +58,47 @@ export class ProcessVideoUseCase {
     let zipPath = '';
 
     try {
-      // 1. Criar tarefa de processamento
+      // 1. Criar tarefa de processamento com userEmail
       const task = ProcessingTask.create(
         taskId,
         event.videoId,
         event.userId,
+        event.userEmail,
         event.s3Key,
         event.fileName,
       );
 
       await this.taskRepository.save(task);
-      console.log(`📋 Tarefa criada: ${taskId}`);
+      this.logger.log(`📋 Tarefa criada: ${taskId}`);
 
-      // 2. Marcar como processando
+      // 2. Enviar email PENDING
+      await this.emailService.sendVideoStatusEmail({
+        userEmail: task.userEmail,
+        videoName: event.originalFileName,
+        status: 'PENDING',
+      });
+      this.logger.log(`📧 Email PENDING enviado para: ${task.userEmail}`);
+
+      // 3. Marcar como processando
       task.markAsProcessing();
       await this.taskRepository.save(task);
-      console.log(`⏳ Processando vídeo: ${event.fileName}`);
+      this.logger.log(`⏳ Processando vídeo: ${event.fileName}`);
 
-      // 3. Baixar vídeo do S3
+      // 4. Enviar email PROCESSING
+      await this.emailService.sendVideoStatusEmail({
+        userEmail: task.userEmail,
+        videoName: event.originalFileName,
+        status: 'PROCESSING',
+      });
+      this.logger.log(`📧 Email PROCESSING enviado para: ${task.userEmail}`);
+
+      // 5. Baixar vídeo do S3
       const videoBuffer = await this.storageService.downloadFile(event.s3Key);
       videoPath = path.join(this.tempDir, `${taskId}-video.mp4`);
       fs.writeFileSync(videoPath, videoBuffer);
-      console.log(`✅ Vídeo baixado: ${videoPath}`);
+      this.logger.log(`✅ Vídeo baixado: ${videoPath}`);
 
-      // 4. Extrair frames com FFmpeg
+      // 6. Extrair frames com FFmpeg
       framesDir = path.join(this.tempDir, `${taskId}-frames`);
       fs.mkdirSync(framesDir, { recursive: true });
 
@@ -80,49 +106,73 @@ export class ProcessVideoUseCase {
         videoPath,
         framesDir,
       );
-      console.log(`📸 ${framesCount} frames extraídos`);
+      this.logger.log(`📸 ${framesCount} frames extraídos`);
 
-      // 5. Criar ZIP com os frames
+      // 7. Criar ZIP com os frames
       zipPath = path.join(this.tempDir, `${taskId}-frames.zip`);
       await this.createZip(framesDir, zipPath);
-      console.log(`📦 ZIP criado: ${zipPath}`);
+      this.logger.log(`📦 ZIP criado: ${zipPath}`);
 
-      // 6. Upload do ZIP para S3
+      // 8. Upload do ZIP para S3
       const zipBuffer = fs.readFileSync(zipPath);
       const zipS3Key = await this.storageService.uploadFile(
         zipBuffer,
         `${taskId}-frames.zip`,
         'application/zip',
       );
-      console.log(`☁️  ZIP enviado para S3: ${zipS3Key}`);
+      this.logger.log(`☁️  ZIP enviado para S3: ${zipS3Key}`);
 
-      // 7. Atualizar tarefa como concluída
+      // // 9. Gerar URL de download
+      // const downloadUrl = await this.storageService.getDownloadUrl(zipS3Key);
+      // this.logger.log(`🔗 URL de download gerada: ${downloadUrl}`);
+
+      // 10. Atualizar tarefa como concluída
       task.markAsCompleted(framesCount, zipS3Key);
       await this.taskRepository.save(task);
-      console.log(`✅ Tarefa concluída: ${taskId}`);
+      this.logger.log(`✅ Tarefa concluída: ${taskId}`);
 
-      // 8. Publicar evento de conclusão
+      // 11. Enviar email COMPLETED com link de download
+      await this.emailService.sendVideoStatusEmail({
+        userEmail: task.userEmail,
+        videoName: event.originalFileName,
+        status: 'COMPLETED',
+        downloadUrl: undefined,
+      });
+      this.logger.log(`📧 Email COMPLETED enviado para: ${task.userEmail}`);
+
+      // 12. Publicar evento de conclusão
       await this.messagingService.publishVideoProcessedEvent({
         videoId: event.videoId,
         userId: event.userId,
-        taskId: taskId,
+        userEmail: task.userEmail,
         framesCount: framesCount,
         zipKey: zipS3Key,
         status: 'COMPLETED',
       });
 
-      // 9. Limpar arquivos temporários
+      // 13. Limpar arquivos temporários
       this.cleanupTempFiles(videoPath, framesDir, zipPath);
-      console.log(`🧹 Arquivos temporários removidos`);
+      this.logger.log(`🧹 Arquivos temporários removidos`);
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
-      console.error(`❌ Erro ao processar vídeo: ${errorMessage}`);
+      this.logger.error(`❌ Erro ao processar vídeo: ${errorMessage}`);
 
       try {
-        // Atualizar tarefa como falha
+        // Buscar tarefa para obter userEmail
         const task = await this.taskRepository.findById(taskId);
+
         if (task) {
+          // Enviar email FAILED
+          await this.emailService.sendVideoStatusEmail({
+            userEmail: task.userEmail,
+            videoName: event.originalFileName,
+            status: 'FAILED',
+            errorMessage: errorMessage,
+          });
+          this.logger.log(`📧 Email FAILED enviado para: ${task.userEmail}`);
+
+          // Atualizar tarefa como falha
           task.markAsFailed(errorMessage);
           await this.taskRepository.save(task);
         }
@@ -131,7 +181,7 @@ export class ProcessVideoUseCase {
         await this.messagingService.publishVideoProcessedEvent({
           videoId: event.videoId,
           userId: event.userId,
-          taskId: taskId,
+          userEmail: event.userEmail,
           framesCount: 0,
           zipKey: undefined,
           status: 'FAILED',
@@ -142,7 +192,7 @@ export class ProcessVideoUseCase {
           publishError instanceof Error
             ? publishError.message
             : String(publishError);
-        console.error(
+        this.logger.error(
           `❌ Erro ao publicar evento de falha: ${publishErrorMessage}`,
         );
       }
@@ -193,7 +243,7 @@ export class ProcessVideoUseCase {
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
-        console.warn(`Aviso ao limpar ${filePath}: ${errorMessage}`);
+        this.logger.warn(`Aviso ao limpar ${filePath}: ${errorMessage}`);
       }
     });
   }

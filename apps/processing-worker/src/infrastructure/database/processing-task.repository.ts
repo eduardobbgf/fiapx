@@ -19,6 +19,7 @@ export class ProcessingTaskRepository {
       id: task.id,
       videoId: task.videoId,
       userId: task.userId,
+      userEmail: task.userEmail,
       s3Key: task.s3Key,
       fileName: task.fileName,
       status: task.status,
@@ -59,11 +60,83 @@ export class ProcessingTaskRepository {
     return this.toDomainEntity(taskSchema);
   }
 
+  async findByUserId(
+    userId: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ tasks: ProcessingTask[]; total: number }> {
+    const [taskSchemas, total] = await this.typeormRepository.findAndCount({
+      where: { userId },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const tasks = taskSchemas.map((schema) => this.toDomainEntity(schema));
+    return { tasks, total };
+  }
+
+  async findByUserEmail(
+    userEmail: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ tasks: ProcessingTask[]; total: number }> {
+    const [taskSchemas, total] = await this.typeormRepository.findAndCount({
+      where: { userEmail },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const tasks = taskSchemas.map((schema) => this.toDomainEntity(schema));
+    return { tasks, total };
+  }
+
+  async findByStatus(
+    status: ProcessingStatus,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ tasks: ProcessingTask[]; total: number }> {
+    const [taskSchemas, total] = await this.typeormRepository.findAndCount({
+      where: { status },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const tasks = taskSchemas.map((schema) => this.toDomainEntity(schema));
+    return { tasks, total };
+  }
+
+  async updateStatus(
+    id: string,
+    status: ProcessingStatus,
+    framesCount?: number,
+    zipKey?: string,
+    errorMessage?: string,
+  ): Promise<void> {
+    await this.typeormRepository.update(
+      { id },
+      {
+        status,
+        framesCount,
+        zipKey,
+        errorMessage,
+        updatedAt: new Date(),
+      },
+    );
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.typeormRepository.delete({ id });
+  }
+
   private toDomainEntity(taskSchema: ProcessingTaskSchema): ProcessingTask {
     return new ProcessingTask(
       taskSchema.id,
       taskSchema.videoId,
       taskSchema.userId,
+      taskSchema.userEmail,
       taskSchema.s3Key,
       taskSchema.fileName,
       taskSchema.status as ProcessingStatus,

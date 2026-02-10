@@ -8,6 +8,7 @@ export enum VideoStatus {
 export class Video {
   id: string;
   userId: string;
+  userEmail: string;
   fileName: string;
   originalFileName: string;
   fileSize: number;
@@ -22,6 +23,7 @@ export class Video {
   constructor(
     id: string,
     userId: string,
+    userEmail: string,
     fileName: string,
     originalFileName: string,
     fileSize: number,
@@ -33,6 +35,7 @@ export class Video {
   ) {
     this.id = id;
     this.userId = userId;
+    this.userEmail = userEmail;
     this.fileName = fileName;
     this.originalFileName = originalFileName;
     this.fileSize = fileSize;
@@ -46,6 +49,7 @@ export class Video {
   static create(
     id: string,
     userId: string,
+    userEmail: string,
     fileName: string,
     originalFileName: string,
     fileSize: number,
@@ -55,6 +59,7 @@ export class Video {
     return new Video(
       id,
       userId,
+      userEmail,
       fileName,
       originalFileName,
       fileSize,
