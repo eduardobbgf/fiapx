@@ -22,7 +22,7 @@ lerna-debug.log*
 # IDEs and editors
 /.idea
 .project
-.sh
+*.sh
 .classpath
 .c9/
 *.launch
