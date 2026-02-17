@@ -9,14 +9,19 @@ import * as amqp from 'amqplib';
 export interface VideoUploadedEvent {
   videoId: string;
   userId: string;
+  userEmail: string;
   s3Key: string;
   fileName: string;
+  originalFileName: string;
+  fileSize: number;
+  mimeType: string;
 }
 
 export interface VideoProcessedEvent {
   videoId: string;
   userId: string;
-  taskId: string;
+  userEmail: string;
+  taskId?: string;
   framesCount: number;
   zipKey?: string;
   status: 'COMPLETED' | 'FAILED';
@@ -83,6 +88,29 @@ export class MessagingService {
     }
   }
 
+  async publishVideoUploadedEvent(event: VideoUploadedEvent): Promise<void> {
+    try {
+      if (!this.channel) {
+        throw new Error('Canal não inicializado');
+      }
+
+      const message = JSON.stringify(event);
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
+      this.channel.publish(
+        this.EXCHANGE_NAME,
+        this.UPLOAD_ROUTING_KEY,
+        Buffer.from(message),
+        { persistent: true },
+      );
+      console.log(`📤 Evento publicado: video.uploaded (${event.videoId})`);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.error('❌ Erro ao publicar evento de upload:', errorMessage);
+      throw error;
+    }
+  }
+
   async consumeVideoUploadedEvents(
     callback: (event: VideoUploadedEvent) => Promise<void>,
   ): Promise<void> {
@@ -144,11 +172,16 @@ export class MessagingService {
         Buffer.from(message),
         { persistent: true },
       );
-      console.log(`📤 Evento publicado: ${event.videoId}`);
+      console.log(
+        `📤 Evento publicado: video.processed (${event.videoId}) - Status: ${event.status}`,
+      );
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
-      console.error('❌ Erro ao publicar evento:', errorMessage);
+      console.error(
+        '❌ Erro ao publicar evento de processamento:',
+        errorMessage,
+      );
       throw error;
     }
   }

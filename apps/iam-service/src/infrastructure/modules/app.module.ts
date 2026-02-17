@@ -3,6 +3,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth.module';
 import { UserSchema } from '../database/user.schema';
+import { MetricsModule } from '../../metrics/metrics.module';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { MetricsInterceptor } from '../../metrics/metrics.interceptor';
 
 @Module({
   imports: [
@@ -26,6 +29,13 @@ import { UserSchema } from '../database/user.schema';
       }),
     }),
     AuthModule,
+    MetricsModule,
+  ],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: MetricsInterceptor,
+    },
   ],
 })
 export class AppModule {}

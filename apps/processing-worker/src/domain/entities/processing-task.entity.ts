@@ -9,6 +9,7 @@ export class ProcessingTask {
   id: string;
   videoId: string;
   userId: string;
+  userEmail: string;
   s3Key: string;
   fileName: string;
   status: ProcessingStatus;
@@ -24,6 +25,7 @@ export class ProcessingTask {
     id: string,
     videoId: string,
     userId: string,
+    userEmail: string,
     s3Key: string,
     fileName: string,
     status: ProcessingStatus = ProcessingStatus.PENDING,
@@ -33,6 +35,7 @@ export class ProcessingTask {
     this.id = id;
     this.videoId = videoId;
     this.userId = userId;
+    this.userEmail = userEmail;
     this.s3Key = s3Key;
     this.fileName = fileName;
     this.status = status;
@@ -45,6 +48,7 @@ export class ProcessingTask {
     id: string,
     videoId: string,
     userId: string,
+    userEmail: string,
     s3Key: string,
     fileName: string,
   ): ProcessingTask {
@@ -52,6 +56,7 @@ export class ProcessingTask {
       id,
       videoId,
       userId,
+      userEmail,
       s3Key,
       fileName,
       ProcessingStatus.PENDING,

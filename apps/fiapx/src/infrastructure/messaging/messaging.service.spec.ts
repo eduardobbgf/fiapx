@@ -1,9 +1,14 @@
+/* eslint-disable @typescript-eslint/require-await */
+/* eslint-disable @typescript-eslint/no-unsafe-call */
+/* eslint-disable @typescript-eslint/no-unsafe-argument */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   MessagingService,
+  VideoUploadedEvent,
   VideoProcessedEvent,
-} from '../../../../processing-worker/src/infrastructure/messaging/messaging.service';
+} from './messaging.service';
 import * as amqp from 'amqplib';
 
 // Mock total do amqplib
@@ -15,26 +20,21 @@ describe('MessagingService', () => {
   let mockConnection: any;
 
   beforeEach(async () => {
-    // Definindo o comportamento do Mock do Canal
+    // Mock do Canal
     mockChannel = {
       assertExchange: jest.fn().mockResolvedValue(undefined),
       assertQueue: jest.fn().mockResolvedValue(undefined),
       bindQueue: jest.fn().mockResolvedValue(undefined),
-      prefetch: jest.fn().mockResolvedValue(undefined),
       publish: jest.fn().mockReturnValue(true),
-      consume: jest.fn().mockResolvedValue({ consumerTag: 'abc' }),
-      ack: jest.fn(),
-      nack: jest.fn(),
       close: jest.fn().mockResolvedValue(undefined),
     };
 
-    // Definindo o comportamento do Mock da Conexão
+    // Mock da Conexão
     mockConnection = {
       createChannel: jest.fn().mockResolvedValue(mockChannel),
       close: jest.fn().mockResolvedValue(undefined),
     };
 
-    // Forçando o amqp.connect a retornar nossa conexão mockada
     (amqp.connect as jest.Mock).mockResolvedValue(mockConnection);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -44,7 +44,7 @@ describe('MessagingService', () => {
     service = module.get<MessagingService>(MessagingService);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     jest.clearAllMocks();
   });
 
@@ -54,33 +54,79 @@ describe('MessagingService', () => {
 
       expect(amqp.connect).toHaveBeenCalled();
       expect(mockConnection.createChannel).toHaveBeenCalled();
+
+      // Verifica Exchange
       expect(mockChannel.assertExchange).toHaveBeenCalledWith(
         'fiapx.videos',
         'topic',
         { durable: true },
       );
-      expect(mockChannel.assertQueue).toHaveBeenCalledTimes(2); // UPLOAD e PROCESSED
+
+      // Verifica se declarou as duas filas (upload e processed)
+      expect(mockChannel.assertQueue).toHaveBeenCalledWith(
+        'fiapx.videos.processing',
+        { durable: true },
+      );
+      expect(mockChannel.assertQueue).toHaveBeenCalledWith(
+        'fiapx.videos.processed',
+        { durable: true },
+      );
+
+      // Verifica os binds
+      expect(mockChannel.bindQueue).toHaveBeenCalledWith(
+        'fiapx.videos.processing',
+        'fiapx.videos',
+        'video.uploaded',
+      );
     });
 
     it('deve lançar erro se a conexão falhar', async () => {
-      (amqp.connect as jest.Mock).mockRejectedValue(
-        new Error('Connection Refused'),
+      (amqp.connect as jest.Mock).mockRejectedValue(new Error('RabbitMQ Down'));
+      await expect(service.connect()).rejects.toThrow('RabbitMQ Down');
+    });
+  });
+
+  describe('publishVideoUploadedEvent', () => {
+    it('deve publicar evento de upload com sucesso', async () => {
+      await service.connect();
+
+      const event: VideoUploadedEvent = {
+        videoId: 'vid-123',
+        userId: 'user-456',
+        userEmail: 'test@test.com',
+        s3Key: 'key/path',
+        fileName: 'file.mp4',
+        originalFileName: 'video.mp4',
+        fileSize: 1000,
+        mimeType: 'video/mp4',
+      };
+
+      await service.publishVideoUploadedEvent(event);
+
+      expect(mockChannel.publish).toHaveBeenCalledWith(
+        'fiapx.videos',
+        'video.uploaded',
+        expect.any(Buffer),
+        { persistent: true },
       );
 
-      await expect(service.connect()).rejects.toThrow('Connection Refused');
+      // Verifica se o conteúdo do buffer é o JSON do evento
+      const bufferSent = mockChannel.publish.mock.calls[0][2];
+      expect(JSON.parse(bufferSent.toString())).toEqual(event);
     });
   });
 
   describe('publishVideoProcessedEvent', () => {
-    it('deve publicar uma mensagem se o canal estiver conectado', async () => {
-      await service.connect(); // Inicializa o canal mockado
+    it('deve publicar evento de processamento concluído', async () => {
+      await service.connect();
 
       const event: VideoProcessedEvent = {
-        videoId: '123',
-        userId: 'user-1',
-        taskId: 'task-1',
-        framesCount: 10,
+        videoId: 'vid-123',
+        userId: 'user-456',
+        userEmail: 'test@test.com',
+        framesCount: 24,
         status: 'COMPLETED',
+        zipKey: 'results.zip',
       };
 
       await service.publishVideoProcessedEvent(event);
@@ -90,13 +136,6 @@ describe('MessagingService', () => {
         'video.processed',
         expect.any(Buffer),
         { persistent: true },
-      );
-    });
-
-    it('deve lançar erro se o canal não estiver inicializado', async () => {
-      const event: any = {};
-      await expect(service.publishVideoProcessedEvent(event)).rejects.toThrow(
-        'Canal não inicializado',
       );
     });
   });

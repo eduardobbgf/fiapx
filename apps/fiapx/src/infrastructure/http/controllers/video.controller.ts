@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import {
   Controller,
   Post,
@@ -71,7 +73,13 @@ export class VideoController {
   ): Promise<{ success: boolean; data: VideoDto; message: string }> {
     try {
       const userId = req.user.userId;
-      const video = await this.uploadVideoUseCase.execute(userId, file);
+      const userEmail = req.user.email;
+
+      const video = await this.uploadVideoUseCase.execute(
+        userId,
+        userEmail,
+        file,
+      );
 
       return {
         success: true,
@@ -82,7 +90,7 @@ export class VideoController {
     } catch (error) {
       throw new BadRequestException({
         success: false,
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
