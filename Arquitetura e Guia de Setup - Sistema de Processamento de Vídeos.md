@@ -6,7 +6,7 @@ Este documento descreve a arquitetura de microsserviços baseada em DDD (Domain-
 
 ## 1. Arquitetura da Solução
 
-A solução é composta por 4 microsserviços principais, cada um representando um Bounded Context (Contexto Delimitado) do DDD, que se comunicam de forma assíncrona através de um message broker (RabbitMQ).
+A solução é composta por 3 microsserviços principais, cada um representando um Bounded Context (Contexto Delimitado) do DDD, que se comunicam de forma assíncrona através de um message broker (RabbitMQ).
 
 ### 1.1. Visão Geral
 
@@ -31,10 +31,6 @@ graph TD
         PW_DB[(PostgreSQL)]
     end
 
-    subgraph "Notification Worker"
-        NW[NestJS App]
-    end
-
     subgraph Infraestrutura
         MQ(RabbitMQ)
         S3(MinIO / S3)
@@ -53,19 +49,17 @@ graph TD
     PW -- Baixa Vídeo --> S3
     PW -- Salva ZIP --> S3
     PW -- Salva Tarefa --> PW_DB
+    PW -- Envia Email --> SMTP[SMTP/Gmail]
     PW -- Publica Evento --> MQ
-
-    MQ -- Entrega Evento --> NW
 ```
 
 ### 1.2. Bounded Contexts (Microsserviços)
 
-| Serviço | Bounded Context | Responsabilidades |
-| :--- | :--- | :--- |
-| **IAM Service** | Identity & Access Management | - Registrar e autenticar usuários<br>- Gerenciar perfis (roles)<br>- Emitir e validar tokens JWT |
-| **API Gateway (fiapx)** | Video Management | - Ponto de entrada da API<br>- Orquestrar upload de vídeos<br>- Listar status e gerenciar vídeos<br>- Fornecer endpoint para download |
-| **Processing Worker** | Video Processing | - Consumir eventos de novos vídeos<br>- Orquestrar o processamento com FFmpeg<br>- Extrair frames e compactar em ZIP<br>- Atualizar status da tarefa |
-| **Notification Worker** | Notifications | - Consumir eventos de conclusão<br>- Notificar usuários por e-mail (ou outro canal) sobre o status |
+| Serviço                 | Bounded Context                  | Responsabilidades                                                                                                                                                                                                                              |
+| :---------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **IAM Service**         | Identity & Access Management     | - Registrar e autenticar usuários<br>- Gerenciar perfis (roles)<br>- Emitir e validar tokens JWT                                                                                                                                               |
+| **API Gateway (fiapx)** | Video Management                 | - Ponto de entrada da API<br>- Orquestrar upload de vídeos<br>- Listar status e gerenciar vídeos<br>- Fornecer endpoint para download                                                                                                          |
+| **Processing Worker**   | Video Processing & Notifications | - Consumir eventos de novos vídeos<br>- Orquestrar o processamento com FFmpeg<br>- Extrair frames e compactar em ZIP<br>- Atualizar status da tarefa<br>- Enviar notificações por email em cada etapa (PENDING, PROCESSING, COMPLETED, FAILED) |
 
 ### 1.3. Fluxo de Dados (Upload de Vídeo)
 
@@ -80,8 +74,17 @@ graph TD
 9.  O **Processing Worker** cria um arquivo `.zip` com os frames.
 10. O **Processing Worker** faz o upload do `.zip` para o **MinIO/S3**.
 11. O **Processing Worker** atualiza o status da tarefa para `COMPLETED` em seu banco de dados **PostgreSQL**.
-12. O **Processing Worker** publica um evento `video.processed` no **RabbitMQ**.
-13. O **Notification Worker** consome o evento e notifica o usuário.
+12. O **Processing Worker** envia um email de conclusão ao usuário com o link de download.
+13. O **Processing Worker** publica um evento `video.processed` no **RabbitMQ** (para fins de auditoria).
+
+**Notificações por Email:**
+
+O **Processing Worker** envia emails automáticos em cada etapa:
+
+- **PENDING**: Vídeo recebido com sucesso
+- **PROCESSING**: Processamento iniciado
+- **COMPLETED**: Vídeo processado com link de download
+- **FAILED**: Erro durante o processamento
 
 ---
 
@@ -119,16 +122,17 @@ docker-compose up -d
 
 **O que será iniciado:**
 
-| Serviço | Porta Exposta | URL de Acesso | Credenciais |
-| :--- | :--- | :--- | :--- |
-| PostgreSQL (IAM) | `5432` | - | `postgres`/`postgres` |
-| PostgreSQL (Gateway) | `5433` | - | `postgres`/`postgres` |
-| PostgreSQL (Processing) | `5434` | - | `postgres`/`postgres` |
-| RabbitMQ | `15672` | http://localhost:15672 | `guest`/`guest` |
-| MinIO (S3) | `9001` | http://localhost:9001 | `minioadmin`/`minioadmin` |
-| Redis | `6379` | - | - |
-| Grafana | `3004` | http://localhost:3004 | `admin`/`admin` |
-| Prometheus | `9090` | http://localhost:9090 | - |
+| Serviço                 | Porta Exposta | URL de Acesso          | Credenciais               |
+| :---------------------- | :------------ | :--------------------- | :------------------------ |
+| PostgreSQL (IAM)        | `5432`        | -                      | `postgres`/`postgres`     |
+| PostgreSQL (Gateway)    | `5433`        | -                      | `postgres`/`postgres`     |
+| PostgreSQL (Processing) | `5434`        | -                      | `postgres`/`postgres`     |
+| RabbitMQ                | `15672`       | http://localhost:15672 | `guest`/`guest`           |
+| MinIO (S3)              | `9001`        | http://localhost:9001  | `minioadmin`/`minioadmin` |
+| Redis                   | `6379`        | -                      | -                         |
+| Grafana                 | `3004`        | http://localhost:3004  | `admin`/`admin`           |
+| Prometheus              | `9090`        | http://localhost:9090  | -                         |
+| SMTP (Gmail)            | -             | -                      | Configurado via `.env`    |
 
 ### 2.4. Preparando as Aplicações
 
@@ -157,8 +161,7 @@ npx nx serve fiapx
 # Terminal 3: Rodar o Processing Worker
 npx nx serve processing-worker
 
-# Terminal 4: Rodar o Notification Worker (quando implementado)
-npx nx serve notification-worker
+
 ```
 
 **Para rodar todos de uma vez:**
@@ -204,6 +207,7 @@ curl -X POST http://localhost:3001/auth/login \
     "password": "StrongPassword123!"
   }'
 ```
+
 > Copie o `accessToken` da resposta.
 
 **3. Faça o upload de um vídeo:**
